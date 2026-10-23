@@ -1844,6 +1844,7 @@ footer.sch-footer {
   font-size: .9rem;
   line-height: 1.5;
 }
+.sch-footer address span { text-wrap: pretty; }
 .sch-footer address a { color: #c4d0dd; text-decoration: none; }
 .sch-footer address a:hover { color: #fff; }
 .sch-footer__bottom {
@@ -3474,6 +3475,11 @@ body.login-page { height: 100dvh; overflow: hidden; }
   .crm-page-title { display: block; padding: 1rem 1.1rem 0; }
   .crm-page-title p { color: var(--muted); font-size: .76rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
   .crm-page-title h1 { margin-top: .2rem; color: var(--ink); font-size: 1.5rem; font-weight: 700; letter-spacing: -.02em; }
+}
+
+/* Narrow desktops: the emails would run under the support CTA (they stay in the footer). */
+@media (max-width: 1000px) {
+  .public-topbar__meta .is-mail { display: none; }
 }
 
 @media (max-width: 768px) {

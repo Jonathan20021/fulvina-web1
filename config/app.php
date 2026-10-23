@@ -23,11 +23,24 @@ function company_field_defs(): array
         'company_phone_support' => ['Teléfono de soporte técnico (RD)', '(809) 905-4318', 'APP_PHONE_SUPPORT'],
         'company_phone_us'   => ['Teléfono (US)', '+1 (305) 597-4090', 'APP_PHONE_US'],
         'company_whatsapp'   => ['WhatsApp (solo números)', '18095675559', 'APP_WHATSAPP'],
-        'company_address'    => ['Dirección (RD)', 'Santo Domingo, Republica Dominicana', 'APP_ADDRESS'],
-        'company_address_2'  => ['Dirección secundaria (US)', 'Miami, Florida, USA', 'APP_SECONDARY_ADDRESS'],
+        'company_address'    => ['Dirección (RD)', 'Santo Domingo, República Dominicana', 'APP_ADDRESS'],
+        'company_address_2'  => ['Dirección secundaria (US)', 'Miami, FL · 11119 NW 122nd St, Medley 33178', 'APP_SECONDARY_ADDRESS'],
         'company_founded'    => ['Año de fundación', '1995', 'APP_FOUNDED'],
         'company_seo_desc'   => ['Descripción SEO', 'SCH MEDICOS ofrece equipos medicos, gases medicinales, diseño hospitalario, instalacion, certificacion y soporte tecnico para clinicas y hospitales.', 'SEO_DEFAULT_DESCRIPTION'],
         'company_logo'       => ['Logo (ruta del archivo)', 'assets/media/logo_SCH_-removebg-preview.png', 'APP_LOGO'],
+    ];
+}
+
+/**
+ * Former defaults. The CRM form saves every field at once, so a stored value
+ * equal to one of these was never really customised — the current default
+ * wins, which lets corrected defaults reach DBs that already saved the form.
+ */
+function company_retired_defaults(): array
+{
+    return [
+        'company_address'   => ['Santo Domingo, Republica Dominicana'],
+        'company_address_2' => ['Miami, Florida, USA'],
     ];
 }
 
@@ -38,7 +51,7 @@ function company_value(string $key): string
     $default = $defs[$key][1] ?? '';
     if (function_exists('setting_get') && function_exists('db') && db(false) && function_exists('table_exists') && table_exists('settings')) {
         $v = setting_get($key, null);
-        if ($v !== null && $v !== '') {
+        if ($v !== null && $v !== '' && !in_array($v, company_retired_defaults()[$key] ?? [], true)) {
             return (string) $v;
         }
     }

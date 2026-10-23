@@ -100,7 +100,7 @@ require_once __DIR__ . '/includes/public_header.php';
                     <i data-lucide="warehouse"></i>
                     <div>
                         <h3>Miami Warehouse</h3>
-                        <p>11119 NW 122 ST, Medley, Florida 33178 USA</p>
+                        <p>11119 NW 122nd St, Medley, Florida 33178 USA</p>
                         <a href="tel:+13055974090"><?= e(APP_PHONE_US) ?></a>
                     </div>
                 </div>

@@ -90,7 +90,7 @@ require_once __DIR__ . '/includes/public_header.php';
                 <div class="sx-ledger__measure" aria-hidden="true"><div class="sx-measure"></div></div>
                 <div class="sx-ledger__offices">
                     <span class="sx-office"><b>Santo Domingo</b> &middot; Calle Ortega y Gasset #24, Ens. La Fe</span>
-                    <span class="sx-office"><b>Miami, FL</b> &middot; 11119 NW 122 ST, Medley 33178</span>
+                    <span class="sx-office"><b>Miami, FL</b> &middot; 11119 NW 122nd St, Medley 33178</span>
                 </div>
             </div>
         </div>

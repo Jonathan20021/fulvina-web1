@@ -80,15 +80,14 @@ $schema = $schema ?? [
     <div class="public-topbar">
         <div class="public-topbar__inner">
             <div class="public-topbar__meta">
-                <span><i data-lucide="map-pin" class="h-4 w-4"></i><?= e(APP_ADDRESS) ?></span>
+                <?php /* City + its own phone (full addresses live in the footer). */ ?>
+                <span><i data-lucide="map-pin" class="h-4 w-4"></i><?= e(explode(',', APP_ADDRESS)[0]) ?> &middot; <?= e(APP_PHONE) ?></span>
                 <span class="public-topbar__sep">/</span>
-                <span><i data-lucide="map-pin" class="h-4 w-4"></i><?= e(APP_SECONDARY_ADDRESS) ?></span>
-                <span class="public-topbar__sep">/</span>
-                <span><i data-lucide="phone" class="h-4 w-4"></i><?= e(APP_PHONE) ?></span>
-                <span class="public-topbar__sep">/</span>
-                <span><i data-lucide="mail" class="h-4 w-4"></i><?= e(APP_EMAIL) ?></span>
-                <span class="public-topbar__sep">/</span>
-                <span><i data-lucide="mail" class="h-4 w-4"></i><?= e(APP_INFO_EMAIL) ?></span>
+                <span><i data-lucide="map-pin" class="h-4 w-4"></i><?= e(explode(',', APP_SECONDARY_ADDRESS)[0]) ?> &middot; <?= e(APP_PHONE_US) ?></span>
+                <span class="public-topbar__sep is-mail">/</span>
+                <span class="is-mail"><i data-lucide="mail" class="h-4 w-4"></i><?= e(APP_EMAIL) ?></span>
+                <span class="public-topbar__sep is-mail">/</span>
+                <span class="is-mail"><i data-lucide="mail" class="h-4 w-4"></i><?= e(APP_INFO_EMAIL) ?></span>
             </div>
             <a href="<?= url('soporte.php') ?>" class="public-topbar__cta">
                 <i data-lucide="headphones" class="h-4 w-4"></i>Reportar soporte 24/7

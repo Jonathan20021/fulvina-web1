@@ -258,7 +258,7 @@ ob_start();
         <div class="foot-inner">
             <table>
                 <tr>
-                    <td><b><?= $h(APP_LEGAL) ?></b> &nbsp;·&nbsp; <?= $h(APP_ADDRESS) ?> &nbsp;·&nbsp; <?= $h(APP_SECONDARY_ADDRESS) ?></td>
+                    <td><b><?= $h(APP_LEGAL) ?></b> &nbsp;·&nbsp; <?= $h(APP_ADDRESS) ?> &nbsp;·&nbsp; <?= $h(explode(' · ', APP_SECONDARY_ADDRESS)[0]) /* city only: the one-line footer can't fit the street */ ?></td>
                     <td class="right">Tel. <?= $h(APP_PHONE) ?> &nbsp;·&nbsp; <?= $h(APP_INFO_EMAIL) ?><?= APP_RNC !== '' ? ' &nbsp;·&nbsp; RNC: ' . $h(APP_RNC) : '' ?></td>
                 </tr>
             </table>

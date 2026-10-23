@@ -31,10 +31,10 @@
         <div>
             <h2>Contacto</h2>
             <address>
-                <p><i data-lucide="map-pin" class="inline h-4 w-4 text-sch-cyan"></i> <?= e(APP_ADDRESS) ?></p>
-                <p><i data-lucide="warehouse" class="inline h-4 w-4 text-sch-cyan"></i> <?= e(APP_SECONDARY_ADDRESS) ?></p>
-                <p><a href="tel:+18095675559"><?= e(APP_PHONE) ?></a> &middot; <a href="tel:+13055974090"><?= e(APP_PHONE_US) ?></a></p>
-                <p><a href="mailto:<?= e(APP_EMAIL) ?>"><?= e(APP_EMAIL) ?></a> &middot; <a href="mailto:<?= e(APP_INFO_EMAIL) ?>"><?= e(APP_INFO_EMAIL) ?></a></p>
+                <?php /* Each office with its own phone; "City · street" breaks onto two lines. */ ?>
+                <p><i data-lucide="map-pin" class="inline h-4 w-4 text-sch-cyan"></i> <span><?= str_replace(' · ', '<br>', e(APP_ADDRESS)) ?><br><a href="<?= tel_href(APP_PHONE) ?>"><?= e(APP_PHONE) ?></a></span></p>
+                <p><i data-lucide="warehouse" class="inline h-4 w-4 text-sch-cyan"></i> <span><?= str_replace(' · ', '<br>', e(APP_SECONDARY_ADDRESS)) ?><br><a href="<?= tel_href(APP_PHONE_US) ?>"><?= e(APP_PHONE_US) ?></a></span></p>
+                <p><i data-lucide="mail" class="inline h-4 w-4 text-sch-cyan"></i> <span><a href="mailto:<?= e(APP_EMAIL) ?>"><?= e(APP_EMAIL) ?></a> &middot; <a href="mailto:<?= e(APP_INFO_EMAIL) ?>"><?= e(APP_INFO_EMAIL) ?></a></span></p>
             </address>
         </div>
     </div>
