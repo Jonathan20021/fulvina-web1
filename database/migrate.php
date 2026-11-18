@@ -70,6 +70,10 @@ ensure_cobros_schema();
 $out('historial de recibos + plan de cuotas + ajuste de cartera + anticipos: OK');
 ensure_statement_schema();
 $out('estados de cuenta editables: OK');
+ensure_cxc_schema();
+$out('cuentas por cobrar: fecha estimada en facturas + cuentas sin factura y sus abonos: OK');
+ensure_cxp_schema();
+$out('cuentas por pagar: proveedores, facturas de proveedor y pagos: OK');
 
 /*
  * 3) Enlazar notas de crédito históricas.
@@ -146,6 +150,12 @@ $checks = [
     ['invoice_payment_log', 'before_json'],
     ['client_statements', 'excluded_ids'],
     ['quote_payments', 'receipt_number'],
+    ['invoices', 'expected_collection_date'],
+    ['other_receivables', 'quote_pct'],
+    ['other_receivable_payments', 'receivable_id'],
+    ['suppliers', 'payment_terms_days'],
+    ['payables', 'scheduled_pay_date'],
+    ['payable_payments', 'payable_id'],
 ];
 $allOk = true;
 foreach ($checks as [$table, $col]) {

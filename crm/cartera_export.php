@@ -21,7 +21,7 @@ $out = fopen('php://output', 'w');
 fwrite($out, "\xEF\xBB\xBF"); // BOM: acentos correctos en Excel
 
 $put = static function (array $row) use ($out): void {
-    fputcsv($out, $row, ';', '"');
+    fputcsv($out, $row, ';', '"', ''); // sin escape: RFC 4180, como lee Excel
 };
 $num = static fn ($v) => number_format((float) $v, 2, '.', ''); // punto decimal, sin separador de miles
 

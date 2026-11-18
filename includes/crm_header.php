@@ -48,6 +48,11 @@ $crmNavGroups = [
         'productos.php'    => ['Productos', 'package', null, false, 'productos.view'],
         'leads.php'        => ['Leads', 'inbox', 'leads', false, 'leads.view'],
     ],
+    /* Restringido por lista nominal (contabilidad), no por rol: ver rbac.php. */
+    'Finanzas' => [
+        'cxc.php' => ['Cuentas por cobrar', 'hand-coins', null, false, 'nominal:cartera'],
+        'cxp.php' => ['Cuentas por pagar', 'wallet', null, false, 'nominal:cxp'],
+    ],
     'Soporte técnico' => [
         'equipos.php' => ['Equipos', 'monitor', 'equipos', false, 'equipos.view'],
         'tickets.php' => ['Tickets', 'life-buoy', 'tickets', true, 'tickets.view'],
@@ -65,7 +70,7 @@ $crmNavGroups = [
 // variables de trabajo llevan prefijo. Un `$items` aquí pisaba las partidas ya
 // cargadas por cotizaciones/facturas y sus tablas salían en blanco.
 foreach ($crmNavGroups as $crmNavGroup => $crmNavItems) {
-    $crmNavGroups[$crmNavGroup] = array_filter($crmNavItems, fn ($it) => empty($it[4]) || current_can($it[4]));
+    $crmNavGroups[$crmNavGroup] = array_filter($crmNavItems, fn ($it) => empty($it[4]) || crm_nav_allowed($it[4]));
     if (!$crmNavGroups[$crmNavGroup]) { unset($crmNavGroups[$crmNavGroup]); }
 }
 unset($crmNavGroup, $crmNavItems);

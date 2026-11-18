@@ -3424,3 +3424,122 @@ body.crm-sch .anticipos-disp .crm-secondary-btn { white-space: nowrap; }
 
 /* El botón de la cabecera no se parte en dos renglones junto al texto largo. */
 body.crm-sch .anticipos .crm-card__head > .crm-primary-btn { flex: none; white-space: nowrap; }
+
+/* =========================================================================
+   19 · CUENTAS POR COBRAR Y POR PAGAR  (crm/cxc.php, crm/cxp.php)
+   Reutiliza la cartera (inv-aging, inv-age-chip); aquí solo lo propio: las
+   pestañas de vista, la fila de mes que agrupa como el cuadro de Cobros y
+   los abonos dentro del diálogo. Todo con tokens: el modo oscuro sale solo.
+   ========================================================================= */
+
+body.crm-sch .cx-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+  padding: .25rem;
+  border: 1px solid var(--linea);
+  border-radius: 999px;
+  background: var(--nube);
+}
+body.crm-sch .cx-tabs a {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  min-height: 34px;
+  padding: .3rem .85rem;
+  border-radius: 999px;
+  color: var(--tinta-2);
+  font-size: .82rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+body.crm-sch .cx-tabs a svg { width: 15px; height: 15px; }
+body.crm-sch .cx-tabs a:hover { color: var(--tinta); background: var(--papel); }
+body.crm-sch .cx-tabs a.is-active { color: var(--verde-tinta); background: var(--papel); box-shadow: var(--sombra); }
+
+body.crm-sch .cx-table tr.cx-month th,
+body.crm-sch .cx-table tr.cx-month td {
+  background: var(--nube);
+  border-bottom: 1px solid var(--linea-2);
+  color: var(--tinta);
+  font-size: .8rem;
+  font-weight: 700;
+  letter-spacing: .02em;
+  text-align: left;
+  text-transform: uppercase;
+}
+body.crm-sch .cx-table tr.cx-month td.text-right { text-align: right; }
+body.crm-sch .cx-table tr.cx-month small { margin-left: .4rem; color: var(--tinta-3); font-weight: 600; text-transform: none; letter-spacing: 0; }
+body.crm-sch .cx-table tbody tr.cx-month:hover th,
+body.crm-sch .cx-table tbody tr.cx-month:hover td { background: var(--nube); }
+body.crm-sch .cx-table tfoot tr.cx-total th,
+body.crm-sch .cx-table tfoot tr.cx-total td {
+  border-top: 2px solid var(--verde);
+  background: var(--verde-tenue);
+  color: var(--tinta);
+  font-weight: 700;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+body.crm-sch .cx-table tfoot tr.cx-total td.text-right { text-align: right; }
+body.crm-sch .cx-table td { font-variant-numeric: tabular-nums; }
+body.crm-sch .cx-b--ok   { color: var(--verde-tinta); }
+body.crm-sch .cx-b--warn { color: var(--bronce-tinta); font-weight: 600; }
+body.crm-sch .cx-b--bad  { color: var(--baja); font-weight: 650; }
+
+body.crm-sch .cx-muted { color: var(--tinta-3); font-size: .78rem; }
+body.crm-sch .cx-nota {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: .3rem;
+  margin-top: .2rem;
+  color: var(--tinta-2);
+  font-size: .78rem;
+  line-height: 1.35;
+}
+body.crm-sch .cx-nota svg { flex: none; width: 13px; height: 13px; margin-top: .1rem; color: var(--bronce-tinta); }
+body.crm-sch .cx-ayuda { margin: .2rem 0 0; color: var(--tinta-2); font-size: .78rem; line-height: 1.45; }
+
+body.crm-sch .cx-abono {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  padding: .65rem 0;
+  border-bottom: 1px solid var(--linea);
+  font-size: .86rem;
+}
+body.crm-sch .cx-abono:last-child { border-bottom: 0; }
+body.crm-sch .cx-abono__anular { display: inline-flex; align-items: center; gap: .35rem; margin: 0; }
+body.crm-sch .cx-abono__anular .crm-input { min-height: 34px; padding: .3rem .6rem; font-size: .8rem; width: 170px; }
+
+body.crm-sch .cx-details { border: 1px solid var(--linea); border-radius: var(--r-interior); padding: .6rem .8rem; background: var(--nube); }
+body.crm-sch .cx-details summary { cursor: pointer; color: var(--tinta-2); font-size: .84rem; font-weight: 600; }
+body.crm-sch .cx-details[open] summary { margin-bottom: .6rem; }
+
+@media (max-width: 720px) {
+  body.crm-sch .crm-data-surface__head .cx-tabs { width: 100%; }
+  body.crm-sch .cx-abono__anular .crm-input { width: 130px; }
+}
+/* Estas tablas tienen siete columnas con cifras: menos relleno lateral para
+   que quepan a 1280-1440 px sin barra horizontal. */
+body.crm-sch .cx-table th,
+body.crm-sch .cx-table td { padding-left: .6rem; padding-right: .6rem; }
+body.crm-sch .cx-table th:first-child,
+body.crm-sch .cx-table td:first-child { padding-left: .9rem; }
+body.crm-sch .cx-table .inv-age-chip { margin-top: .2rem; }
+body.crm-sch .cx-table .crm-row-actions { flex-wrap: nowrap; }
+/* La primera columna (cliente + concepto, a veces largo y en mayúsculas)
+   no puede quedarse con el ancho de la acción. */
+body.crm-sch .cx-table thead th:first-child { width: 26%; }
+body.crm-sch .cx-table td:first-child .cx-muted { display: inline-block; max-width: 34ch; line-height: 1.35; }
+body.crm-sch .cx-table td:first-child strong { white-space: normal; }
+
+/* Teléfono: los importes de siete cifras no caben a 1.05rem en media
+   columna y se cortaban (también en Facturación). Las páginas fijan el
+   tamaño en línea, de ahí el !important. */
+@media (max-width: 480px) {
+  body.crm-sch .crm-cockpit__metrics strong { font-size: .92rem !important; overflow-wrap: anywhere; }
+}

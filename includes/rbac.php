@@ -293,6 +293,71 @@ function require_cartera(): void
     }
 }
 
+/* ---------------------------------------------------------------------------
+ * Cuentas por pagar — permiso NOMINAL, igual que la cartera: lo que la empresa
+ * debe a sus proveedores no es información de rol. Lista blanca de IDs en
+ * settings (cxp_users), editable en CRM → Usuarios solo por un administrador.
+ * ------------------------------------------------------------------------- */
+
+function cxp_user_ids(): array
+{
+    $raw = setting_get('cxp_users', null);
+    if ($raw === null || $raw === '') {
+        return [];
+    }
+    $ids = json_decode((string) $raw, true);
+    return is_array($ids) ? array_values(array_unique(array_map('intval', $ids))) : [];
+}
+
+function cxp_set_user_ids(array $ids): void
+{
+    $clean = array_values(array_unique(array_filter(array_map('intval', $ids), fn ($i) => $i > 0)));
+    setting_set('cxp_users', json_encode($clean));
+}
+
+function cxp_toggle_user(int $userId, bool $granted): void
+{
+    if ($userId <= 0) {
+        return;
+    }
+    $ids = cxp_user_ids();
+    $has = in_array($userId, $ids, true);
+    if ($granted === $has) {
+        return;
+    }
+    $ids = $granted ? array_merge($ids, [$userId]) : array_values(array_diff($ids, [$userId]));
+    cxp_set_user_ids($ids);
+    log_activity('user', $userId, $granted ? 'cxp_permiso_otorgado' : 'cxp_permiso_retirado', null);
+}
+
+function can_view_cxp(): bool
+{
+    $me = (int) (current_user()['id'] ?? 0);
+    return $me > 0 && in_array($me, cxp_user_ids(), true);
+}
+
+function require_cxp(): void
+{
+    require_login();
+    if (!can_view_cxp()) {
+        http_response_code(403);
+        exit('No autorizado. Las cuentas por pagar están restringidas a contabilidad.');
+    }
+}
+
+/**
+ * Entradas del menú que no dependen del rol sino de una lista nominal.
+ * 'nominal:cartera' y 'nominal:cxp'; cualquier otra cadena es una capacidad.
+ */
+function crm_nav_allowed(string $cap): bool
+{
+    return match ($cap) {
+        'nominal:cartera' => can_view_cartera(),
+        'nominal:cxp' => can_view_cxp(),
+        default => current_can($cap),
+    };
+}
+
 /** First CRM page the current user is allowed to open (used as a safe landing). */
 function rbac_landing_page(): string
 {

@@ -16,6 +16,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $hasDb) {
        que toca a un administrador —o a la lista nominal de cartera— queda para
        administradores. */
     $iAmAdmin = current_role() === 'admin';
+    /* Quien está en una lista nominal (cartera o cuentas por pagar) se protege
+       como un administrador: si un gestor de usuarios sin rol admin pudiera
+       cambiarle el correo o la clave, entraría con su cuenta y vería lo que la
+       lista le niega. Solo un administrador lo modifica o lo borra. */
+    $isNominal = fn (int $id): bool => in_array($id, cartera_user_ids(), true) || in_array($id, cxp_user_ids(), true);
 
     if (isset($_POST['delete_id'])) {
         $did = (int) $_POST['delete_id'];
@@ -24,10 +29,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $hasDb) {
             flash('warning', 'No puedes eliminar tu propio usuario.');
         } elseif ($target && ($target['role'] ?? '') === 'admin' && !$iAmAdmin) {
             flash('warning', 'Solo un administrador puede eliminar a otro administrador.');
+        } elseif ($target && !$iAmAdmin && $isNominal($did)) {
+            flash('warning', 'Solo un administrador puede eliminar a alguien con acceso a la cartera o a las cuentas por pagar.');
         } elseif ($target && ($target['role'] ?? '') === 'admin' && ($target['status'] ?? '') === 'activo' && active_admin_count() <= 1) {
             flash('warning', 'No puedes eliminar al último administrador activo.');
         } elseif ($did > 0) {
             db()->prepare('DELETE FROM users WHERE id=?')->execute([$did]);
+            // Fuera de las listas nominales: un id que se reutilizara heredaría el acceso.
+            cartera_toggle_user($did, false);
+            cxp_toggle_user($did, false);
             log_activity('user', $did, 'usuario_eliminado', null);
             flash('success', 'Usuario eliminado.');
         }
@@ -63,6 +73,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $hasDb) {
             flash('warning', 'El correo no es válido. Con él se inicia sesión y llega el código de acceso.');
         } elseif ($wasAdmin && !$iAmAdmin) {
             flash('warning', 'Solo un administrador puede modificar a otro administrador.');
+        } elseif (!$iAmAdmin && $isNominal($uid)) {
+            flash('warning', 'Solo un administrador puede modificar a alguien con acceso a la cartera o a las cuentas por pagar.');
         } elseif ($role === 'admin' && current_role() !== 'admin') {
             flash('warning', 'Solo un administrador puede asignar el rol Administrador.');
         } elseif ($uid === $me && $losesAdmin) {
@@ -84,6 +96,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $hasDb) {
                 // La cartera es una lista NOMINAL de contabilidad: solo un admin la cambia.
                 if ($iAmAdmin) {
                     cartera_toggle_user($uid, (string) ($_POST['cartera'] ?? '') === '1');
+                    cxp_toggle_user($uid, (string) ($_POST['cxp'] ?? '') === '1');
                 }
                 log_activity('user', $uid, 'usuario_actualizado', $name);
                 flash('success', 'Usuario actualizado.');
@@ -115,6 +128,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $hasDb) {
                 $newUserId = (int) db()->lastInsertId();
                 if ($iAmAdmin) {
                     cartera_toggle_user($newUserId, (string) ($_POST['cartera'] ?? '') === '1');
+                    cxp_toggle_user($newUserId, (string) ($_POST['cxp'] ?? '') === '1');
                 }
                 log_activity('user', $newUserId, 'usuario_creado', $name);
                 flash('success', 'Usuario creado.');
@@ -153,6 +167,7 @@ if ($hasDb) {
 
 $meId = (int) (current_user()['id'] ?? -1);
 $carteraIds = cartera_user_ids(); // permiso nominal de cartera/antigüedad (contabilidad)
+$cxpIds = cxp_user_ids();         // permiso nominal de cuentas por pagar (contabilidad)
 $initialsOf = static function (string $name): string {
     $p = preg_split('/\s+/', trim(preg_replace('/^(Ing\.|Lic\.|Dr\.|Dra\.|Sr\.|Sra\.)\s+/u', '', $name))) ?: [];
     return strtoupper(mb_substr($p[0] ?? 'U', 0, 1) . (isset($p[1]) ? mb_substr($p[1], 0, 1) : ''));
@@ -169,7 +184,7 @@ require_once __DIR__ . '/../includes/crm_header.php';
     <div class="gas-aviso">Modo demo. Ejecuta <a class="underline" href="<?= url('install.php') ?>">install.php</a> para crear usuarios reales.</div>
 <?php endif; ?>
 
-<section class="crm-cockpit" x-data="crmFormModal({id:0,name:'',email:'',role:'soporte',status:'activo',password:'',cartera:false})">
+<section class="crm-cockpit" x-data="crmFormModal({id:0,name:'',email:'',role:'soporte',status:'activo',password:'',cartera:false,cxp:false})">
     <div class="crm-cockpit__top">
         <div class="crm-cockpit__hero">
             <h2>Usuarios internos y sus accesos.</h2>
@@ -210,7 +225,7 @@ require_once __DIR__ . '/../includes/crm_header.php';
         <div class="crm-table-wrap">
             <table class="crm-table crm-data-table">
                 <thead>
-                    <tr><th>Usuario</th><th>Rol</th><th>Estado</th><th>Cartera</th><th>Creado</th><th class="text-right">Acción</th></tr>
+                    <tr><th>Usuario</th><th>Rol</th><th>Estado</th><th>Cartera</th><th>Por pagar</th><th>Creado</th><th class="text-right">Acción</th></tr>
                 </thead>
                 <tbody>
                     <?php foreach ($users as $i => $user): ?>
@@ -224,11 +239,12 @@ require_once __DIR__ . '/../includes/crm_header.php';
                             <td><span class="status-chip <?= e(role_class((string) $user['role'])) ?>"><?= e(role_label((string) $user['role'])) ?></span></td>
                             <td><span class="status-chip <?= e(status_class($user['status'])) ?>"><?= e(status_label($user['status'])) ?></span></td>
                             <td><?php if (in_array((int) $user['id'], $carteraIds, true)): ?><span class="status-chip gas-estado--ok" title="Ve cuentas por cobrar por antigüedad">Autorizado</span><?php else: ?><span style="color:var(--muted);font-size:.8rem">—</span><?php endif; ?></td>
+                            <td><?php if (in_array((int) $user['id'], $cxpIds, true)): ?><span class="status-chip gas-estado--ok" title="Ve y gestiona las cuentas por pagar">Autorizado</span><?php else: ?><span style="color:var(--muted);font-size:.8rem">—</span><?php endif; ?></td>
                             <td class="ops-nowrap"><?= e(date_es($user['created_at'] ?? null)) ?></td>
                             <td class="text-right">
                                 <div class="crm-row-actions">
                                     <?php if ($hasDb): ?>
-                                        <button type="button" class="crm-icon-action" title="Editar" @click='openEdit(<?= e(json_encode(['id' => (int) $user['id'], 'name' => (string) $user['name'], 'email' => (string) $user['email'], 'role' => (string) $user['role'], 'status' => (string) $user['status'], 'password' => '', 'cartera' => in_array((int) $user['id'], $carteraIds, true)])) ?>)'><i data-lucide="pencil"></i></button>
+                                        <button type="button" class="crm-icon-action" title="Editar" @click='openEdit(<?= e(json_encode(['id' => (int) $user['id'], 'name' => (string) $user['name'], 'email' => (string) $user['email'], 'role' => (string) $user['role'], 'status' => (string) $user['status'], 'password' => '', 'cartera' => in_array((int) $user['id'], $carteraIds, true), 'cxp' => in_array((int) $user['id'], $cxpIds, true)])) ?>)'><i data-lucide="pencil"></i></button>
                                         <?php if ((int) $user['id'] !== $meId): ?>
                                             <form method="post" style="display:inline" onsubmit="return confirm('¿Eliminar a <?= e(addslashes($user['name'])) ?>?');">
                                                 <?= csrf_field() ?>
@@ -274,6 +290,10 @@ require_once __DIR__ . '/../includes/crm_header.php';
                     <label class="crm-toggle" style="display:flex;align-items:flex-start;gap:.55rem">
                         <input type="checkbox" name="cartera" value="1" x-model="form.cartera">
                         <span><b>Cartera y antigüedad de cuentas por cobrar</b><br><small style="color:var(--muted)">Ve el resumen 0-30 / 31-60 / 61-90 / +90 días, el periodo de vencimiento de cada factura y puede imprimir o exportar el reporte. Permiso individual: no lo otorga ningún rol.</small></span>
+                    </label>
+                    <label class="crm-toggle" style="display:flex;align-items:flex-start;gap:.55rem;margin-top:.6rem">
+                        <input type="checkbox" name="cxp" value="1" x-model="form.cxp">
+                        <span><b>Cuentas por pagar</b><br><small style="color:var(--muted)">Ve y gestiona proveedores, sus facturas, los pagos y la programación de pagos. Permiso individual: no lo otorga ningún rol.</small></span>
                     </label>
                 </div>
             </div>
