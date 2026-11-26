@@ -138,7 +138,14 @@ require_once __DIR__ . '/../includes/crm_header.php';
                             </td>
                             <td>
                                 <?php if (!empty($lead['type'])): ?><span class="quote-cat"><i data-lucide="tag"></i><?= e($lead['type']) ?></span><br><?php endif; ?>
-                                <span class="text-xs text-slate-600"><?= e(mb_strimwidth((string) $lead['message'], 0, 110, '…')) ?></span>
+                                <?php /* El mensaje entero va en la página, recortado a dos líneas por
+                                   CSS. Antes se cortaba a 110 caracteres en el servidor y el resto
+                                   (la lista de lo que piden cotizar) no se podía leer en ningún sitio.
+                                   El botón solo aparece si el texto de verdad no cabe. */ ?>
+                                <div class="lead-msg" x-data="{ abierto: false, cabe: true, medir() { this.cabe = this.abierto || this.$refs.t.scrollHeight <= this.$refs.t.clientHeight + 1; } }" x-init="$nextTick(() => medir())" @resize.window.debounce.200ms="medir()">
+                                    <p class="lead-msg__texto" :class="abierto && 'is-abierto'" x-ref="t" id="lead-msg-<?= (int) $lead['id'] ?>"><?= e(trim((string) $lead['message'])) ?></p>
+                                    <button type="button" class="lead-msg__mas" x-show="!cabe || abierto" x-cloak @click="abierto = !abierto; $nextTick(() => medir())" :aria-expanded="abierto.toString()" aria-controls="lead-msg-<?= (int) $lead['id'] ?>" x-text="abierto ? 'Ver menos' : 'Leer mensaje completo'">Leer mensaje completo</button>
+                                </div>
                             </td>
                             <td>
                                 <?php if ($hasDb && current_can('leads.edit')): ?>

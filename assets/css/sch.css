@@ -3543,3 +3543,36 @@ body.crm-sch .cx-table td:first-child strong { white-space: normal; }
 @media (max-width: 480px) {
   body.crm-sch .crm-cockpit__metrics strong { font-size: .92rem !important; overflow-wrap: anywhere; }
 }
+
+/* =========================================================================
+   20 · LEADS: el mensaje del formulario público
+   Se recorta a dos líneas por CSS y se despliega entero en la misma fila,
+   con sus saltos de línea (suelen ser listas de lo que piden cotizar).
+   ========================================================================= */
+body.crm-sch .lead-msg { margin-top: .35rem; max-width: 70ch; }
+body.crm-sch .lead-msg__texto {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin: 0;
+  color: var(--tinta-2);
+  font-size: .8rem;
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+body.crm-sch .lead-msg__texto.is-abierto { display: block; -webkit-line-clamp: unset; overflow: visible; }
+body.crm-sch .lead-msg__mas {
+  margin-top: .2rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--verde-tinta);
+  font: inherit;
+  font-size: .78rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+body.crm-sch .lead-msg__mas:hover { text-decoration: underline; }
+body.crm-sch .lead-msg__mas:focus-visible { outline: 2px solid var(--verde); outline-offset: 2px; border-radius: 4px; }
