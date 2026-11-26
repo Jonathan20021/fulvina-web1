@@ -377,7 +377,7 @@ require_once __DIR__ . '/../includes/crm_header.php';
             <div class="sch-gr__cab">
                 <div>
                     <h3 class="sch-gr__t">Facturado contra cobrado</h3>
-                    <p class="sch-gr__d">Lo emitido y lo que entró en caja, mes a mes. La línea es qué proporción se cobró.</p>
+                    <p class="sch-gr__d">Lo emitido y lo que entró en caja, mes a mes. Bajo cada mes, lo cobrado frente a lo facturado: pasa del 100 % cuando entran cobros de facturas de meses anteriores.</p>
                 </div>
                 <?php if ($hayFlujo): ?>
                     <div class="dash-seg" role="tablist" aria-label="Meses a mostrar">
@@ -391,17 +391,42 @@ require_once __DIR__ . '/../includes/crm_header.php';
 
             <?php if ($hayFlujo): ?>
                 <div class="sch-gr__leyenda" role="list">
-                    <button type="button" class="sch-llave is-on" role="listitem" data-serie="0" onclick="schAlternar(0, this)">
-                        <i style="background:#027F31"></i>Facturado
+                    <button type="button" class="sch-llave is-on" role="listitem" data-serie="0" aria-pressed="true" onclick="schAlternar(0, this)">
+                        <i class="sch-serie--fac"></i>Facturado
                     </button>
-                    <button type="button" class="sch-llave is-on" role="listitem" data-serie="1" onclick="schAlternar(1, this)">
-                        <i style="background:#9FD4B2"></i>Cobrado
-                    </button>
-                    <button type="button" class="sch-llave is-on" role="listitem" data-serie="2" onclick="schAlternar(2, this)">
-                        <i class="sch-llave__linea" style="background:#6C5E3D"></i>% cobrado
+                    <button type="button" class="sch-llave is-on" role="listitem" data-serie="1" aria-pressed="true" onclick="schAlternar(1, this)">
+                        <i class="sch-serie--cob"></i>Cobrado
                     </button>
                 </div>
-                <div class="sch-gr__lienzo sch-gr__lienzo--alta"><canvas id="schFlujoCv"></canvas></div>
+                <div class="sch-gr__lienzo sch-gr__lienzo--alta"><canvas id="schFlujoCv" role="img" aria-label="Facturado contra cobrado por mes. Los datos están en la tabla de abajo."></canvas></div>
+                <?php
+                /* Vista en tabla: las mismas cifras que el gráfico, para leerlas exactas
+                   (el verde claro de «Cobrado» queda por debajo de 3:1 sobre el papel,
+                   y la tabla es su relevo) y para lectores de pantalla. Sigue al
+                   selector de 6/12 meses. */
+                $flujoN = count($flujo['labels']);
+                ?>
+                <details class="sch-gr__tabla">
+                    <summary>Ver en tabla</summary>
+                    <div class="crm-table-wrap">
+                        <table class="crm-table">
+                            <thead><tr><th>Mes</th><th class="text-right">Facturado</th><th class="text-right">Cobrado</th><th class="text-right">Cobrado ÷ facturado</th></tr></thead>
+                            <tbody>
+                            <?php foreach ($flujo['labels'] as $fi => $fLabel):
+                                $fFac = (float) $flujo['facturado'][$fi];
+                                $fCob = (float) $flujo['cobrado'][$fi];
+                                $fYear = date('Y', strtotime('first day of -' . ($flujoN - 1 - $fi) . ' month')); ?>
+                                <tr x-show="<?= (int) $fi ?> >= <?= (int) $flujoN ?> - meses">
+                                    <td><?= e($fLabel . ' ' . $fYear) ?></td>
+                                    <td class="text-right"><?= money($fFac) ?></td>
+                                    <td class="text-right"><?= money($fCob) ?></td>
+                                    <td class="text-right"><?= $fFac > 0 ? e((string) round($fCob / $fFac * 100)) . ' %' : '<span style="color:var(--tinta-3)">sin facturación</span>' ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </details>
             <?php else: ?>
                 <div class="sch-gr__vacio">
                     <i data-lucide="bar-chart-3"></i>
@@ -954,11 +979,15 @@ require_once __DIR__ . '/../includes/crm_header.php';
 
     var SCH;
     function schPaleta() {
+        /* fac/cob: el par de «Facturado contra cobrado», validado con el
+           comprobador de paletas (separación para daltonismo y visión normal,
+           banda de luminosidad) en cada tema. Los mismos valores están en
+           sch.css (.sch-serie--fac / --cob) para la leyenda. */
         SCH = schOscuro()
             ? { verde: '#0BA344', claro: '#2E7A4C', bronce: '#C0A25C', tinta: '#E9F0EB',
-                eje: '#93A79A', red: '#24312A', papel: '#141D18' }
+                eje: '#93A79A', red: '#24312A', papel: '#141D18', fac: '#18783F', cob: '#4AAA73' }
             : { verde: '#027F31', claro: '#9FD4B2', bronce: '#6C5E3D', tinta: '#0F1B14',
-                eje: '#66746D', red: '#EDF0F2', papel: '#FFFFFF' };
+                eje: '#66746D', red: '#EDF0F2', papel: '#FFFFFF', fac: '#027F31', cob: '#62B886' };
         return SCH;
     }
     schPaleta();
@@ -998,9 +1027,15 @@ require_once __DIR__ . '/../includes/crm_header.php';
     };
 
     /* ---- 1 · Facturado contra cobrado --------------------------------------
-       Barras para las dos series y una línea con la proporción cobrada en un
-       eje propio. La brecha entre las barras ES la lectura. */
+       Dos barras por mes en UN solo eje (RD$). La proporción cobrada no lleva
+       eje propio: va escrita bajo cada mes y en el tooltip. Antes era una
+       línea en un segundo eje fijado en 100 %, y un mes en que entra más de lo
+       que se factura (cobros de facturas anteriores: 126 % en septiembre) se
+       salía del gráfico; además la curva suavizada pasaba por encima y por
+       debajo de los valores reales. */
     var flujoChart = null;
+
+    function schEntero(v) { return 'RD$ ' + Math.round(Number(v) || 0).toLocaleString('en-US'); }
 
     window.schFlujo = function (meses) {
         mesesActuales = meses;
@@ -1010,38 +1045,27 @@ require_once __DIR__ . '/../includes/crm_header.php';
 
         var n = Math.min(meses, d.labels.length);
         var corte = function (a) { return a.slice(-n); };
+        var meses_ = corte(d.labels);
         var fac = corte(d.facturado);
         var cob = corte(d.cobrado);
-        /* Sin base no hay porcentaje: null deja el punto fuera en vez de
-           dibujar un cero que se leería como «no se cobró nada». */
-        var pct = fac.map(function (f, i) {
-            return f > 0 ? Math.round(cob[i] / f * 100) : null;
-        });
+        /* Sin facturación no hay proporción: se escribe «—», no un 0 % que se
+           leería como «no se cobró nada». */
+        var pct = fac.map(function (f, i) { return f > 0 ? Math.round(cob[i] / f * 100) : null; });
+
+        function barra(label, data, color) {
+            return {
+                type: 'bar', label: label, data: data,
+                backgroundColor: color, hoverBackgroundColor: color,
+                borderRadius: 4, borderSkipped: 'start',
+                maxBarThickness: 26, categoryPercentage: .62, barPercentage: .9, yAxisID: 'y'
+            };
+        }
 
         if (flujoChart) { flujoChart.destroy(); }
         flujoChart = new Chart(cv, {
             data: {
-                labels: corte(d.labels),
-                datasets: [
-                    {
-                        type: 'bar', label: 'Facturado', data: fac,
-                        backgroundColor: SCH.verde, borderRadius: 6, borderSkipped: false,
-                        maxBarThickness: 26, order: 2, yAxisID: 'y'
-                    },
-                    {
-                        type: 'bar', label: 'Cobrado', data: cob,
-                        backgroundColor: SCH.claro, borderRadius: 6, borderSkipped: false,
-                        maxBarThickness: 26, order: 3, yAxisID: 'y'
-                    },
-                    {
-                        type: 'line', label: '% cobrado', data: pct,
-                        borderColor: SCH.bronce, borderWidth: 2.5, tension: .38,
-                        pointRadius: 0, pointHoverRadius: 5,
-                        pointHoverBackgroundColor: SCH.bronce,
-                        pointHoverBorderColor: '#fff', pointHoverBorderWidth: 2,
-                        spanGaps: true, fill: false, order: 1, yAxisID: 'pct'
-                    }
-                ]
+                labels: meses_,
+                datasets: [barra('Facturado', fac, SCH.fac), barra('Cobrado', cob, SCH.cob)]
             },
             options: {
                 responsive: true, maintainAspectRatio: false,
@@ -1051,26 +1075,38 @@ require_once __DIR__ . '/../includes/crm_header.php';
                     legend: { display: false },
                     tooltip: Object.assign(schTip(), {
                         callbacks: {
-                            label: function (c) {
-                                if (c.dataset.yAxisID === 'pct') {
-                                    return c.parsed.y === null ? '% cobrado: sin base' : '% cobrado: ' + c.parsed.y + '%';
-                                }
-                                return c.dataset.label + ': ' + schPesos(c.parsed.y);
+                            label: function (c) { return c.dataset.label + ': ' + schEntero(c.parsed.y); },
+                            labelColor: function (c) { return { borderColor: c.dataset.backgroundColor, backgroundColor: c.dataset.backgroundColor }; },
+                            footer: function (items) {
+                                var p = items.length ? pct[items[0].dataIndex] : null;
+                                if (p === null || p === undefined) { return 'Sin facturación ese mes'; }
+                                return 'Cobrado ÷ facturado: ' + p + ' %' + (p > 100 ? '\nIncluye cobros de facturas de meses anteriores' : '');
                             }
-                        }
+                        },
+                        footerFont: { weight: '500', size: 11 },
+                        footerMarginTop: 8
                     })
                 },
                 scales: {
                     x: { grid: { display: false }, border: { display: false },
-                         ticks: { color: SCH.eje, font: { weight: '600', size: 11 } } },
+                         ticks: { color: SCH.eje, font: { weight: '600', size: 11 },
+                                  /* Nunca inclinadas: inclinadas se saltaban meses y el
+                                     porcentaje quedaba lejos de su mes. */
+                                  maxRotation: 0, minRotation: 0, autoSkipPadding: 6,
+                                  /* Dos renglones (el mes y, debajo, lo cobrado frente a lo
+                                     facturado) solo si caben TODOS los meses; si no —12 meses
+                                     en un teléfono— solo el mes, y el porcentaje queda en el
+                                     tooltip y en la tabla. */
+                                  callback: function (v, i) {
+                                      var area = this.chart.chartArea;
+                                      var porMes = (area ? area.width : this.chart.width) / meses_.length;
+                                      if (porMes < 40) { return meses_[i]; }
+                                      return [meses_[i], pct[i] === null ? '—' : pct[i] + ' %'];
+                                  } } },
                     y: { beginAtZero: true, border: { display: false },
                          grid: { color: SCH.red },
                          ticks: { color: SCH.eje, maxTicksLimit: 5, font: { size: 11 },
-                                  callback: function (v) { return schCorto(v); } } },
-                    pct: { position: 'right', beginAtZero: true, max: 100,
-                           border: { display: false }, grid: { display: false },
-                           ticks: { color: SCH.eje, maxTicksLimit: 3, font: { size: 11 },
-                                    callback: function (v) { return v + '%'; } } }
+                                  callback: function (v) { return schCorto(v); } } }
                 }
             }
         });
@@ -1139,7 +1175,9 @@ require_once __DIR__ . '/../includes/crm_header.php';
         function serie(label, data, color) {
             return {
                 label: label, data: data, borderColor: color, backgroundColor: schArea(color),
-                borderWidth: 2.5, tension: .38, fill: true,
+                /* monotone: la curva pasa por los valores sin pasarse por
+                   encima ni por debajo (con tension libre bajaba de cero). */
+                borderWidth: 2, tension: .3, cubicInterpolationMode: 'monotone', fill: true,
                 pointRadius: 0, pointHoverRadius: 5,
                 pointHoverBackgroundColor: color, pointHoverBorderColor: '#fff', pointHoverBorderWidth: 2
             };

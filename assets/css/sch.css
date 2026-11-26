@@ -3576,3 +3576,23 @@ body.crm-sch .lead-msg__mas {
 }
 body.crm-sch .lead-msg__mas:hover { text-decoration: underline; }
 body.crm-sch .lead-msg__mas:focus-visible { outline: 2px solid var(--verde); outline-offset: 2px; border-radius: 4px; }
+
+/* =========================================================================
+   21 · PANEL: «Facturado contra cobrado»
+   Colores de la leyenda iguales a los del lienzo (crm/index.php, schPaleta),
+   por tema. La tabla es la vista exacta de las mismas cifras.
+   ========================================================================= */
+.sch-serie--fac { background: #027F31; }
+.sch-serie--cob { background: #62B886; }
+:root[data-tema="oscuro"] .sch-serie--fac { background: #18783F; }
+:root[data-tema="oscuro"] .sch-serie--cob { background: #4AAA73; }
+.sch-gr__tabla { margin-top: .6rem; }
+.sch-gr__tabla summary { display: inline-flex; align-items: center; gap: .3rem; cursor: pointer; color: var(--verde-tinta); font-size: .8rem; font-weight: 650; }
+.sch-gr__tabla summary:focus-visible { outline: 2px solid var(--verde); outline-offset: 2px; border-radius: 4px; }
+.sch-gr__tabla[open] summary { margin-bottom: .5rem; }
+.sch-gr__tabla .crm-table { min-width: 420px; font-size: .82rem; }
+.sch-gr__tabla summary { list-style: none; }
+.sch-gr__tabla summary::-webkit-details-marker { display: none; }
+.sch-gr__tabla summary::before { content: ""; width: .45rem; height: .45rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .15s ease; margin-right: .15rem; }
+.sch-gr__tabla[open] summary::before { transform: rotate(45deg); }
+@media (prefers-reduced-motion: reduce) { .sch-gr__tabla summary::before { transition: none; } }

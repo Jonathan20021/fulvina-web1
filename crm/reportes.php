@@ -596,17 +596,31 @@ require_once __DIR__ . '/../includes/crm_header.php';
     var charts = {};
     var fmtK = function (v) { return v >= 1000 ? (v / 1000).toFixed(0) + 'k' : v; };
 
+    /* Colores de ejes, cuadrícula y bordes según el tema. Iban fijos en claro:
+       en modo oscuro salían una cuadrícula blanquecina y anillos blancos en
+       los donuts. Se leen al pintar y los gráficos se rehacen al cambiar de
+       tema (evento sch:tema, el mismo del panel). */
+    var RT;
+    function repTema() {
+        var oscuro = document.documentElement.getAttribute('data-tema') === 'oscuro';
+        RT = oscuro
+            ? { red: '#24312A', eje: '#93A79A', ejeFuerte: '#C5D2CA', papel: '#141D18', tip: 'rgba(6,12,9,.96)' }
+            : { red: '#eef3f8', eje: '#8696a6', ejeFuerte: '#52616f', papel: '#FFFFFF', tip: 'rgba(8,18,30,.92)' };
+        return RT;
+    }
+    repTema();
+
     function donut(id, cfg) {
         var ctx = document.getElementById(id);
         if (!ctx || !window.Chart) return;
         charts[id] = new Chart(ctx, {
             type: 'doughnut',
-            data: { labels: cfg.labels, datasets: [{ data: cfg.data, backgroundColor: cfg.colors, borderColor: '#fff', borderWidth: 2, hoverOffset: 6 }] },
+            data: { labels: cfg.labels, datasets: [{ data: cfg.data, backgroundColor: cfg.colors, borderColor: RT.papel, borderWidth: 2, hoverOffset: 6 }] },
             options: {
                 responsive: true, maintainAspectRatio: false, cutout: '62%',
                 plugins: {
-                    legend: { position: 'bottom', labels: { color: '#52616f', font: { size: 11, weight: '600' }, usePointStyle: true, pointStyle: 'circle', padding: 12 } },
-                    tooltip: { backgroundColor: 'rgba(8,18,30,.92)', padding: 10, cornerRadius: 8, usePointStyle: true }
+                    legend: { position: 'bottom', labels: { color: RT.ejeFuerte, font: { size: 11, weight: '600' }, usePointStyle: true, pointStyle: 'circle', padding: 12 } },
+                    tooltip: { backgroundColor: RT.tip, padding: 10, cornerRadius: 8, usePointStyle: true }
                 }
             }
         });
@@ -620,25 +634,37 @@ require_once __DIR__ . '/../includes/crm_header.php';
             data: { labels: labels, datasets: [{ data: data, backgroundColor: color, borderRadius: 6, maxBarThickness: 30 }] },
             options: {
                 indexAxis: 'y', responsive: true, maintainAspectRatio: false,
-                plugins: { legend: { display: false }, tooltip: { backgroundColor: 'rgba(8,18,30,.92)', padding: 10, cornerRadius: 8, displayColors: false } },
+                plugins: { legend: { display: false }, tooltip: { backgroundColor: RT.tip, padding: 10, cornerRadius: 8, displayColors: false } },
                 scales: {
-                    x: { beginAtZero: true, border: { display: false }, grid: { color: '#eef3f8' }, ticks: { color: '#8696a6', font: { size: 11 }, precision: 0 } },
-                    y: { grid: { display: false }, border: { display: false }, ticks: { color: '#52616f', font: { weight: '600', size: 11 } } }
+                    x: { beginAtZero: true, border: { display: false }, grid: { color: RT.red }, ticks: { color: RT.eje, font: { size: 11 }, precision: 0 } },
+                    y: { grid: { display: false }, border: { display: false }, ticks: { color: RT.ejeFuerte, font: { weight: '600', size: 11 } } }
                 }
             }
         });
     }
 
-    var moneyK = function (v) { return 'RD$ ' + v + 'k'; };
+    /* Las series de dinero vienen en miles de RD$. El eje decía «10,000» sin
+       unidad (eran 10 millones) y el tooltip «RD$ 9400k». Ahora se leen en
+       pesos: 500k, 2M, 9.4M. */
+    var compactoK = function (v) {
+        v = Number(v) || 0;
+        if (v === 0) { return '0'; }
+        if (Math.abs(v) >= 1000) { return (v / 1000).toFixed(2).replace(/\.?0+$/, '') + 'M'; }
+        return Math.round(v) + 'k';
+    };
+    var moneyK = function (v) { return 'RD$ ' + compactoK(v); };
+    var entero = function (v) { return Number.isInteger(v) ? String(v) : ''; };
     var trendMeta = {
-        facturado: { label: 'Facturado', color: '#027F31', data: REP.trend.facturado, fmt: moneyK },
-        cobrado: { label: 'Cobrado', color: '#0BA344', data: REP.trend.cobrado, fmt: moneyK },
-        ingresos: { label: 'Aprobado (cotizaciones)', color: '#6C5E3D', data: REP.trend.ingresos, fmt: moneyK },
-        cotizaciones: { label: 'Cotizaciones', color: '#8A9A92', data: REP.trend.cotizaciones, fmt: function (v) { return v + ' cotiz.'; } },
-        tickets: { label: 'Tickets', color: '#66746D', data: REP.trend.tickets, fmt: function (v) { return v + ' tickets'; } }
+        facturado: { label: 'Facturado', color: '#027F31', data: REP.trend.facturado, fmt: moneyK, axis: compactoK },
+        cobrado: { label: 'Cobrado', color: '#0BA344', data: REP.trend.cobrado, fmt: moneyK, axis: compactoK },
+        ingresos: { label: 'Aprobado (cotizaciones)', color: '#6C5E3D', data: REP.trend.ingresos, fmt: moneyK, axis: compactoK },
+        cotizaciones: { label: 'Cotizaciones', color: '#8A9A92', data: REP.trend.cotizaciones, fmt: function (v) { return v + ' cotiz.'; }, axis: entero },
+        tickets: { label: 'Tickets', color: '#66746D', data: REP.trend.tickets, fmt: function (v) { return v + ' tickets'; }, axis: entero }
     };
 
+    var trendActual = 'facturado';
     function buildTrend(metric) {
+        trendActual = metric;
         var ctx = document.getElementById('repTrend');
         if (!ctx || !window.Chart) return;
         var m = trendMeta[metric];
@@ -648,32 +674,41 @@ require_once __DIR__ . '/../includes/crm_header.php';
             charts.repTrend.data.datasets[0].borderColor = m.color;
             charts.repTrend.data.datasets[0].backgroundColor = m.color + '22';
             charts.repTrend.options.plugins.tooltip.callbacks.label = function (c) { return m.fmt(c.parsed.y); };
+            // Conteos: solo marcas enteras en el eje (no 0.2, 0.4…).
+            charts.repTrend.options.scales.y.ticks.precision = m.axis === entero ? 0 : undefined;
             charts.repTrend.update();
             return;
         }
         charts.repTrend = new Chart(ctx, {
             type: 'line',
-            data: { labels: REP.trend.labels, datasets: [{ label: m.label, data: m.data, borderColor: m.color, backgroundColor: m.color + '22', borderWidth: 2.5, tension: .4, fill: true, pointRadius: 0, pointHoverRadius: 5, pointHoverBackgroundColor: m.color, pointHoverBorderColor: '#fff', pointHoverBorderWidth: 2 }] },
+            data: { labels: REP.trend.labels, datasets: [{ label: m.label, data: m.data, borderColor: m.color, backgroundColor: m.color + '22', borderWidth: 2, tension: .3, cubicInterpolationMode: 'monotone', fill: true, pointRadius: 0, pointHoverRadius: 5, pointHoverBackgroundColor: m.color, pointHoverBorderColor: RT.papel, pointHoverBorderWidth: 2 }] },
             options: {
                 responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
-                plugins: { legend: { display: false }, tooltip: { backgroundColor: 'rgba(8,18,30,.92)', padding: 10, cornerRadius: 8, displayColors: false, callbacks: { label: function (c) { return m.fmt(c.parsed.y); } } } },
+                plugins: { legend: { display: false }, tooltip: { backgroundColor: RT.tip, padding: 10, cornerRadius: 8, displayColors: false, callbacks: { label: function (c) { return m.fmt(c.parsed.y); } } } },
                 scales: {
-                    x: { grid: { display: false }, border: { display: false }, ticks: { color: '#56697b', font: { weight: '600', size: 11 } } },
-                    y: { beginAtZero: true, border: { display: false }, grid: { color: '#eef3f8' }, ticks: { color: '#8696a6', maxTicksLimit: 6, font: { size: 11 } } }
+                    x: { grid: { display: false }, border: { display: false }, ticks: { color: RT.ejeFuerte, font: { weight: '600', size: 11 } } },
+                    y: { beginAtZero: true, border: { display: false }, grid: { color: RT.red }, ticks: { color: RT.eje, maxTicksLimit: 6, font: { size: 11 }, precision: m.axis === entero ? 0 : undefined, callback: function (v) { return trendMeta[trendActual].axis(v); } } }
                 }
             }
         });
     }
 
-    function init() {
-        if (!window.Chart) return setTimeout(init, 120);
-        Chart.defaults.font.family = "Inter, system-ui, sans-serif";
-        <?php if ($trendHas): ?>buildTrend('facturado');<?php endif; ?>
+    function pintar() {
+        repTema();
+        Object.keys(charts).forEach(function (k) { if (charts[k]) { charts[k].destroy(); } delete charts[k]; });
+        <?php if ($trendHas): ?>buildTrend(trendActual);<?php endif; ?>
         <?php if ($ticketStatusHas): ?>donut('repTicketStatus', REP.ticketStatus);<?php endif; ?>
         <?php if ($ticketPriorityHas): ?>donut('repTicketPriority', { labels: REP.ticketPriority.labels, data: REP.ticketPriority.data, colors: REP.ticketPriority.colors });<?php endif; ?>
         <?php if ($equipStatusHas): ?>donut('repEquipStatus', REP.equipStatus);<?php endif; ?>
         <?php if ($equipBrandHas): ?>barH('repEquipBrand', REP.equipBrand.labels, REP.equipBrand.data, '#027F31');<?php endif; ?>
         <?php if ($leadHas): ?>donut('repLeads', { labels: REP.leads.labels, data: REP.leads.data, colors: ['#027F31', '#0BA344', '#6C5E3D', '#66746D', '#C3CCC7'] });<?php endif; ?>
+    }
+
+    function init() {
+        if (!window.Chart) return setTimeout(init, 120);
+        Chart.defaults.font.family = "Inter, system-ui, sans-serif";
+        pintar();
+        window.addEventListener('sch:tema', pintar);
 
         document.querySelectorAll('[data-rep-metric]').forEach(function (btn) {
             btn.addEventListener('click', function () {
