@@ -54,6 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $ready) {
         'abono_anular' => other_receivable_payment_void((int) ($_POST['payment_id'] ?? 0), (string) ($_POST['reason'] ?? '')),
         'cerrar' => other_receivable_close($id, (string) ($_POST['as'] ?? ''), (string) ($_POST['reason'] ?? ''), (int) ($_POST['invoice_id'] ?? 0)),
         'reabrir' => other_receivable_reopen($id),
+        'saldo' => cxc_invoice_adjust($id, $_POST),
         default => [false, 'Acción no reconocida.'],
     };
     flash($ok ? 'success' : 'error', $msg);
@@ -272,6 +273,7 @@ require_once __DIR__ . '/../includes/crm_header.php';
                                             <?php if (!empty($payments[$r['id']])): ?><button type="button" class="crm-icon-action" title="Ver abonos (<?= count($payments[$r['id']]) ?>)" @click='$dispatch("cx-abonos", <?= e(json_encode(['id' => $r['id'], 'doc' => $r['concept'], 'cliente' => $r['party_name'], 'cur' => $r['currency']], JSON_UNESCAPED_UNICODE)) ?>)'><i data-lucide="list-checks"></i></button><?php endif; ?>
                                             <button type="button" class="crm-icon-action" title="Ya se facturó o ya no se cobrará" @click='$dispatch("cx-cerrar", <?= e(json_encode(['id' => $r['id'], 'client_id' => $r['party_id'], 'doc' => $r['concept'], 'cliente' => $r['party_name'], 'as' => 'Facturada'], JSON_UNESCAPED_UNICODE)) ?>)'><i data-lucide="archive-restore"></i></button>
                                         <?php else: ?>
+                                            <button type="button" class="crm-icon-action" title="Corregir lo que debe: avances que no estaban registrados o rebajas" aria-label="Corregir lo que debe de <?= e($r['doc']) ?>" @click='$dispatch("cx-saldo", <?= e(json_encode(['id' => $r['id'], 'doc' => $r['doc'] . ($r['ncf'] !== '' ? ' · ' . $r['ncf'] : ''), 'cliente' => $r['party_name'], 'cur' => $r['currency'], 'total' => $r['total'], 'neto' => $r['net'], 'abonado' => $r['amount_paid'], 'ajuste' => $r['adjustment'], 'saldo' => $r['balance']], JSON_UNESCAPED_UNICODE)) ?>)'><i data-lucide="pencil-line"></i></button>
                                             <a class="crm-icon-action" href="<?= url('crm/cobro.php?client=' . (int) $r['party_id'] . ($r['currency'] === 'USD' ? '&moneda=USD' : '')) ?>" title="Registrar un cobro de este cliente"><i data-lucide="hand-coins"></i></a>
                                         <?php endif; ?>
                                     <?php endif; ?>
@@ -438,6 +440,62 @@ require_once __DIR__ . '/../includes/crm_header.php';
     </dialog>
 </div>
 
+<!-- Corregir lo que debe una factura: avance no registrado o rebaja -->
+<div x-data="cxSaldoModal()" @cx-saldo.window="abrir($event.detail)">
+    <dialog x-ref="dlg" class="crm-modal crm-modal--wide" @click.self="close()" @cancel.prevent="close()" aria-labelledby="cx-saldo-t">
+        <form method="post" class="crm-modal__form" @submit="if (!puede()) $event.preventDefault()">
+            <?= csrf_field() ?>
+            <input type="hidden" name="form" value="saldo">
+            <input type="hidden" name="id" :value="form.id">
+            <input type="hidden" name="modo" :value="sube() ? 'ajuste' : form.modo">
+            <header class="crm-modal__head">
+                <span class="crm-modal__icon"><i data-lucide="pencil-line"></i></span>
+                <div class="crm-modal__titles"><h2 id="cx-saldo-t">Corregir lo que debe</h2><p><span x-text="form.cliente"></span> · <span x-text="form.doc"></span></p></div>
+                <button type="button" class="crm-modal__close" @click="close()" aria-label="Cerrar"><i data-lucide="x"></i></button>
+            </header>
+            <div class="crm-modal__body">
+                <dl class="cx-cifras">
+                    <div><dt>Total de la factura</dt><dd x-text="fmt(form.total)"></dd></div>
+                    <div x-show="form.neto < form.total - 0.009"><dt>Retenciones, notas y ajustes</dt><dd x-text="'− ' + fmt(form.total - form.neto)"></dd></div>
+                    <div><dt>Abonado (registrado)</dt><dd x-text="'− ' + fmt(form.abonado)"></dd></div>
+                    <div class="is-saldo"><dt>Debe según el CRM</dt><dd x-text="fmt(form.saldo)"></dd></div>
+                </dl>
+                <div class="crm-form-grid">
+                    <label class="crm-field"><span class="required">Lo que debe de verdad hoy</span>
+                        <input name="real" required x-model="form.real" @input="desdeReal()" inputmode="decimal" class="crm-input text-right" autocomplete="off">
+                    </label>
+                    <label class="crm-field"><span x-text="sube() ? 'Sube' : 'Diferencia (avance o rebaja)'">Diferencia (avance o rebaja)</span>
+                        <input x-model="form.monto" @input="desdeMonto()" inputmode="decimal" class="crm-input text-right" autocomplete="off" aria-describedby="cx-saldo-ayuda">
+                    </label>
+                </div>
+
+                <template x-if="!sube() && dif() > 0.009">
+                    <fieldset class="crm-field" style="border:0;padding:0;margin:0">
+                        <legend style="font-weight:600;margin-bottom:.35rem">¿Por qué debe menos?</legend>
+                        <label class="crm-toggle" style="display:flex;gap:.5rem;align-items:flex-start"><input type="radio" name="cx_saldo_modo" value="abono" x-model="form.modo"><span><b>Dio un avance que no estaba registrado</b><br><small class="cx-muted">Se registra como un cobro de verdad, con su recibo: cuenta en cobros, estado de cuenta y reportes.</small></span></label>
+                        <label class="crm-toggle" style="display:flex;gap:.5rem;align-items:flex-start;margin-top:.4rem"><input type="radio" name="cx_saldo_modo" value="ajuste" x-model="form.modo"><span><b>Se le rebaja sin cobrar</b><br><small class="cx-muted">Descuento, redondeo o parte incobrable. Ajuste de cartera: no cambia la factura fiscal.</small></span></label>
+                    </fieldset>
+                </template>
+
+                <div class="crm-form-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))" x-show="!sube() && dif() > 0.009 && form.modo === 'abono'">
+                    <label class="crm-field"><span class="required">Fecha del avance</span><input type="date" name="fecha" max="<?= e($today) ?>" x-model="form.fecha" class="crm-input" :required="!sube() && form.modo === 'abono'"></label>
+                    <label class="crm-field"><span>Forma de pago</span><select name="metodo" x-model="form.metodo" class="crm-select"><?php foreach (invoice_payment_methods() as $pm): ?><option><?= e($pm) ?></option><?php endforeach; ?></select></label>
+                    <label class="crm-field"><span>Referencia</span><input name="referencia" maxlength="120" x-model="form.referencia" class="crm-input" placeholder="No. de transferencia o cheque"></label>
+                </div>
+                <label class="crm-field" x-show="sube() || dif() > 0.009"><span :class="(sube() || form.modo === 'ajuste') ? 'required' : ''" x-text="sube() ? 'Por qué vuelve a subir' : (form.modo === 'ajuste' ? 'Motivo de la rebaja' : 'Nota (opcional)')">Nota</span>
+                    <input name="motivo" maxlength="200" x-model="form.motivo" class="crm-input" :required="sube() || form.modo === 'ajuste'">
+                </label>
+
+                <p class="cx-ayuda" id="cx-saldo-ayuda" x-text="resumen()"></p>
+            </div>
+            <footer class="crm-modal__foot">
+                <button type="button" class="crm-secondary-btn" @click="close()">Cancelar</button>
+                <button type="submit" class="crm-primary-btn" :disabled="!puede()"><i data-lucide="check" class="h-4 w-4"></i><span x-text="sube() ? 'Deshacer ajuste' : (form.modo === 'ajuste' ? 'Aplicar rebaja' : 'Registrar avance')">Registrar avance</span></button>
+            </footer>
+        </form>
+    </dialog>
+</div>
+
 <!-- Abono a una cuenta sin factura -->
 <div x-data="crmFormModal({id:0,doc:'',cliente:'',saldoTxt:'',amount:'',paid_at:'<?= e($today) ?>',method:'Transferencia',reference:'',note:''})" @cx-abono.window="openEdit($event.detail)">
     <dialog x-ref="dlg" class="crm-modal" @click.self="close()" @cancel.prevent="close()" aria-labelledby="cx-abono-t">
@@ -565,6 +623,42 @@ window.cxOtraModal = function () {
 window.cxCerrarModal = function () {
     var m = window.crmFormModal({ id: 0, client_id: 0, doc: '', cliente: '', as: 'Facturada' });
     m.facturas = function () { return (window.CX.invoices[this.form.client_id] || []); };
+    return m;
+};
+window.cxSaldoModal = function () {
+    var num = function (v) { return window.crmParseAmount ? window.crmParseAmount(v) : parseFloat(String(v).replace(/,/g, '')); };
+    var r2 = function (v) { return Math.round(v * 100) / 100; };
+    var m = window.crmFormModal({ id: 0, doc: '', cliente: '', cur: 'DOP', total: 0, neto: 0, abonado: 0, ajuste: 0, saldo: 0, real: '', monto: '', modo: 'abono', fecha: window.CX.today, metodo: 'Transferencia', referencia: '', motivo: '' });
+    m.fmt = function (v) { return window.cxFmt(v, this.form.cur); };
+    m.abrir = function (d) {
+        this.openEdit(Object.assign({}, d, { real: Number(d.saldo).toFixed(2), monto: '0.00', modo: 'abono', fecha: window.CX.today, metodo: 'Transferencia', referencia: '', motivo: '' }));
+    };
+    m.realNum = function () { var v = num(this.form.real); return isNaN(v) ? null : r2(v); };
+    m.dif = function () { var v = this.realNum(); return v === null ? 0 : r2(this.form.saldo - v); };
+    m.sube = function () { return this.dif() < -0.009; };
+    m.desdeReal = function () { var v = this.realNum(); this.form.monto = v === null ? '' : r2(this.form.saldo - v).toFixed(2); };
+    m.desdeMonto = function () { var v = num(this.form.monto); if (!isNaN(v)) { this.form.real = r2(this.form.saldo - v).toFixed(2); } };
+    m.puede = function () {
+        var v = this.realNum();
+        if (v === null || v < 0 || Math.abs(this.dif()) < 0.009) { return false; }
+        if (this.sube()) { return -this.dif() <= this.form.ajuste + 0.009 && this.form.motivo.trim() !== ''; }
+        if (this.form.modo === 'ajuste') { return this.form.motivo.trim() !== ''; }
+        return !!this.form.fecha && this.form.fecha <= window.CX.today;
+    };
+    m.resumen = function () {
+        var v = this.realNum();
+        if (v === null) { return 'Escribe una cantidad válida.'; }
+        if (v < 0) { return 'Lo que debe no puede ser negativo.'; }
+        if (Math.abs(this.dif()) < 0.009) { return 'Escribe lo que debe de verdad, o el monto del avance en «Diferencia».'; }
+        if (this.sube()) {
+            return this.form.ajuste > 0.009
+                ? ('Solo se puede subir deshaciendo su ajuste de cartera, hasta ' + this.fmt(this.form.ajuste) + '. Un abono mal registrado se corrige anulando su recibo en Facturación.')
+                : 'Para que deba más hay que anular o corregir sus recibos en Facturación: aquí no hay ajuste que deshacer.';
+        }
+        return this.form.modo === 'ajuste'
+            ? ('Se rebaja ' + this.fmt(this.dif()) + ' sin cobro. Quedará debiendo ' + this.fmt(v) + '.')
+            : ('Se registra un avance de ' + this.fmt(this.dif()) + ' con su recibo. Quedará debiendo ' + this.fmt(v) + '.');
+    };
     return m;
 };
 window.cxAbonosModal = function () {

@@ -494,6 +494,9 @@ function cxc_items(): array
             'overdue_days' => ($due !== null && $due < $today) ? cx_days($due) : 0,
             'bucket' => cx_age_key($age),
             'quote_number' => '',
+            'net' => invoice_net($r),
+            'amount_paid' => (float) ($r['amount_paid'] ?? 0),
+            'adjustment' => (float) ($r['balance_adjustment'] ?? 0),
         ];
     }
 
@@ -573,6 +576,133 @@ function cxc_save_followup(string $source, int $id, ?string $expected, string $n
         return [true, 'Seguimiento guardado.'];
     }
     return [false, 'Documento no reconocido.'];
+}
+
+/**
+ * Corrige lo que el cliente debe de UNA factura, desde Cuentas por cobrar.
+ *
+ * Pedido de Delgis (2026-12-01): «esas facturas no las adeudan completas […]
+ * casi siempre dan avances». Igual que al corregir un recibo, el cambio se
+ * guarda como lo que es, nunca como un número suelto:
+ *   · modo 'abono'  → el cliente adelantó dinero que no estaba registrado: se
+ *     registra como un cobro de verdad, con fecha, forma de pago y su propio
+ *     recibo (entra en cobros, estado de cuenta, reportes y 607);
+ *   · modo 'ajuste' → se le rebaja sin cobrar (descuento, redondeo,
+ *     incobrable): ajuste de cartera, que no toca el comprobante fiscal.
+ * Subir el saldo solo deshace un ajuste de cartera anterior; un abono mal
+ * registrado se corrige anulando su recibo en Facturación.
+ *
+ * $in = ['real' (lo que debe de verdad), 'modo', 'fecha', 'metodo', 'referencia', 'motivo']
+ * Devuelve [ok, mensaje].
+ */
+function cxc_invoice_adjust(int $invoiceId, array $in): array
+{
+    if ($invoiceId <= 0 || !function_exists('invoice_recalc_paid')) {
+        return [false, 'Factura no reconocida.'];
+    }
+    if (trim((string) ($in['real'] ?? '')) === '') {
+        return [false, 'Escribe cuánto debe de verdad hoy.'];
+    }
+    $real = round(amount_parse($in['real']), 2);
+    $modo = ($in['modo'] ?? '') === 'ajuste' ? 'ajuste' : 'abono';
+    $fecha = valid_date((string) ($in['fecha'] ?? ''));
+    $metodo = cx_text($in['metodo'] ?? '', 40);
+    $ref = cx_text($in['referencia'] ?? '', 120);
+    $motivo = cx_text($in['motivo'] ?? '', 200);
+    if ($real < 0) {
+        return [false, 'Lo que debe no puede ser negativo.'];
+    }
+
+    try {
+        return cobros_con_reintento(function () use ($invoiceId, $real, $modo, $fecha, $metodo, $ref, $motivo): array {
+            $pdo = db();
+            $pdo->beginTransaction();
+            try {
+                // La primera lectura bloquea: así la transacción no trabaja con
+                // una foto anterior a otro cobro que entró mientras tanto.
+                $inv = $pdo->query('SELECT * FROM invoices WHERE id=' . $invoiceId . ' FOR UPDATE')->fetch(PDO::FETCH_ASSOC);
+                $doc = $inv ? (string) ($inv['ncf'] ?: $inv['invoice_number']) : '';
+                $fail = function (string $m) use ($pdo): array { $pdo->rollBack(); return [false, $m]; };
+                if (!$inv || (string) $inv['status'] !== 'Emitida' || !empty($inv['is_proforma']) || invoice_is_credit_note($inv)) {
+                    return $fail('Esa factura ya no está pendiente de cobro.');
+                }
+                $cur = cx_currency($inv['currency'] ?? 'DOP');
+                $saldo = invoice_balance($inv);
+                if (abs($real - $saldo) < 0.005) {
+                    return $fail('El saldo de ' . $doc . ' ya es ' . money_cur($saldo, $cur) . ': no hay nada que cambiar.');
+                }
+                $ajusteActual = round((float) ($inv['balance_adjustment'] ?? 0), 2);
+                $user = current_user() ?? [];
+
+                /* ---- Sube: solo deshacer un ajuste de cartera ---------------- */
+                if ($real > $saldo) {
+                    $sube = round($real - $saldo, 2);
+                    if (!balance_adjustment_available() || $sube > $ajusteActual + 0.009) {
+                        return $fail(sprintf(
+                            'Para que %s deba más de %s hay que anular o corregir sus recibos en Facturación%s.',
+                            $doc, money_cur($saldo, $cur),
+                            $ajusteActual > 0.009 ? '; aquí solo se puede deshacer su ajuste de cartera (' . money_cur($ajusteActual, $cur) . ')' : ''
+                        ));
+                    }
+                    if ($motivo === '') {
+                        return $fail('Escribe por qué vuelve a subir el saldo.');
+                    }
+                    $nuevo = round($ajusteActual - $sube, 2);
+                    $pdo->prepare('UPDATE invoices SET balance_adjustment = ?, updated_at = NOW() WHERE id = ?')->execute([$nuevo, $invoiceId]);
+                    invoice_recalc_paid($pdo, $invoiceId);
+                    $pdo->commit();
+                    log_activity('invoice', $invoiceId, 'cartera_ajuste', sprintf('%s: ajuste de cartera %s → %s (saldo %s → %s) · %s', $doc, money_cur($ajusteActual, $cur), money_cur($nuevo, $cur), money_cur($saldo, $cur), money_cur($real, $cur), $motivo));
+                    return [true, sprintf('Se deshizo parte del ajuste de %s: ahora debe %s.', $doc, money_cur($real, $cur))];
+                }
+
+                $baja = round($saldo - $real, 2);
+
+                /* ---- Baja por un avance que no estaba registrado ------------- */
+                if ($modo === 'abono') {
+                    if ($fecha === null) {
+                        return $fail('Indica la fecha en que el cliente dio el avance.');
+                    }
+                    if ($fecha > date('Y-m-d')) {
+                        return $fail('La fecha del avance no puede ser futura.');
+                    }
+                    $nota = mb_substr('Avance registrado desde Cuentas por cobrar' . ($motivo !== '' ? ' · ' . $motivo : ''), 0, 255);
+                    $numero = '';
+                    if (column_exists('invoice_payments', 'receipt_number')) {
+                        $numero = reserve_receipt_number($pdo);
+                        $pdo->prepare('INSERT INTO invoice_payments (receipt_number, invoice_id, amount, method, reference, paid_at, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())')
+                            ->execute([$numero, $invoiceId, $baja, $metodo ?: null, $ref ?: null, $fecha, $nota, ($user['id'] ?? 0) ?: null]);
+                    } else {
+                        $pdo->prepare('INSERT INTO invoice_payments (invoice_id, amount, method, reference, paid_at, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())')
+                            ->execute([$invoiceId, $baja, $metodo ?: null, $ref ?: null, $fecha, $nota, ($user['id'] ?? 0) ?: null]);
+                    }
+                    invoice_recalc_paid($pdo, $invoiceId);
+                    $pdo->commit();
+                    log_activity('invoice', $invoiceId, 'cobro_registrado', sprintf('%s: avance de %s del %s%s, registrado desde Cuentas por cobrar (saldo %s → %s)', $doc, money_cur($baja, $cur), date_es($fecha), $numero !== '' ? ' · ' . $numero : '', money_cur($saldo, $cur), money_cur($real, $cur)));
+                    return [true, sprintf('Avance de %s registrado en %s%s. Ahora debe %s.', money_cur($baja, $cur), $doc, $numero !== '' ? ' con el recibo ' . $numero : '', money_cur($real, $cur))];
+                }
+
+                /* ---- Baja sin cobro: ajuste de cartera ----------------------- */
+                if (!balance_adjustment_available()) {
+                    return $fail('El ajuste de cartera no está disponible en esta base.');
+                }
+                if ($motivo === '') {
+                    return $fail('Escribe el motivo de la rebaja (descuento, redondeo, incobrable…).');
+                }
+                $nuevo = round($ajusteActual + $baja, 2);
+                $pdo->prepare('UPDATE invoices SET balance_adjustment = ?, updated_at = NOW() WHERE id = ?')->execute([$nuevo, $invoiceId]);
+                invoice_recalc_paid($pdo, $invoiceId);
+                $pdo->commit();
+                log_activity('invoice', $invoiceId, 'cartera_ajuste', sprintf('%s: ajuste de cartera %s → %s (saldo %s → %s) · %s', $doc, money_cur($ajusteActual, $cur), money_cur($nuevo, $cur), money_cur($saldo, $cur), money_cur($real, $cur), $motivo));
+                return [true, sprintf('Rebaja de %s aplicada a %s sin cobro. Ahora debe %s.', money_cur($baja, $cur), $doc, money_cur($real, $cur))];
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) { $pdo->rollBack(); }
+                throw $e;
+            }
+        });
+    } catch (Throwable $e) {
+        error_log('cxc_invoice_adjust: ' . $e->getMessage());
+        return [false, 'No se pudo guardar el cambio. Inténtalo de nuevo.'];
+    }
 }
 
 /** Cotizaciones aprobadas por cliente, para enlazar una cuenta sin factura. */
